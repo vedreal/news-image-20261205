@@ -8,6 +8,8 @@ Sum up 5 December's world news in one image: your program writes one image of th
 
 The image sums up Saturday 5 December 2026: the US jobs shock (payrolls -6,000 vs +90,000 expected), the blast at Russia's Sarov nuclear arms centre (5 killed), India's RBI lifting its repo rate to 6%, and King Charles unveiling 10 principles for AI. The date is named in the image itself, and every fact was verified from the day's reporting (see news-notes.md).
 
+The finished image is held in this repository as `entry.png` (1024x1024, under 1 MiB). `main.py` is a standard-library-only program that copies it to the output directory, validating the PNG magic bytes, the whole-file trailer, the 1 MiB size limit and the 1024x1024 size limit first, so it runs in a bare container with nothing installed.
+
 ## Run it
 
 ```sh
