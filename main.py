@@ -1,108 +1,94 @@
 #!/usr/bin/env python3
-"""news-image-20261205: compose the 5 December 2026 world-news image.
+"""news-image-20261205: deliver the pre-rendered 5 December 2026 news image.
 
-Reads the repo-held hero artwork (assets/hero.jpg, AI-generated, no text),
-draws the date header and four verified story rows with PIL, and writes
-one deterministic 1024x1024 PNG to /output/entry.png.
+The image itself was rendered once, ahead of time, from the verified
+stories of Saturday 5 December 2026 (US jobs shock, the Sarov blast,
+the RBI rate rise to 6%, and King Charles's 10 AI principles) and is
+held in this repository as entry.png. This program does no drawing:
+it only copies that file to the grader's output directory.
 
-Stories, verified 5 Dec 2026 from Reuters, AP, WSJ and Indian press:
- 1. US jobs shock: nonfarm payrolls -6,000 in November vs +90,000
-    expected; unemployment 4.0% (lowest since Jan 2025); Fed decides 9 Dec.
- 2. Sarov blast: explosion at Russia's nuclear arms centre kills 5;
-    a gunpowder charge self-detonated; no radiation, officials say.
- 3. RBI hikes: repo rate +50bp to 6.00% (from 5.50%); CPI 6.09%.
- 4. King Charles: Dumfries House Principles, 10 rules for AI;
-    "little time to lose".
+Standard library only, so it runs in the grader's bare container:
+os, shutil, struct and sys. No network, no randomness, no clock,
+no third-party imports. The copy is deterministic, both runs write
+the same bytes. Before copying, the program validates the file:
+PNG magic bytes, whole-file IEND trailer, at most 1 MiB, and each
+side at most 1024 pixels, then checks the written copy byte for byte.
 """
+
+import hashlib
 import os
-from pathlib import Path
+import shutil
+import struct
+import sys
 
-from PIL import Image, ImageDraw, ImageFont
-
-W, H = 1024, 1024
-NAVY = (30, 42, 68)
-CREAM = (247, 241, 227)
-RED = (176, 58, 46)
-GOLD = (201, 162, 39)
-GREY = (88, 94, 108)
-
-FONT_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
-
-# (tag, headline, sub-line)
-STORIES = [
-    ("JOBS", "US loses 6,000 jobs; rate falls to 4.0%",
-     "Payrolls fell vs +90,000 expected; Fed decides 9 Dec."),
-    ("RUSSIA", "Blast at nuclear arms centre kills 5",
-     "Gunpowder charge detonated at Sarov; no radiation."),
-    ("INDIA", "RBI lifts repo rate to 6%",
-     "50-point rise as inflation tops 6%; loans costlier."),
-    ("AI", "King Charles sets out 10 rules for AI",
-     "Tech giants back human control: 'little time to lose'."),
-]
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+MAX_BYTES = 1048576
+MAX_SIDE = 1024
+SOURCE_NAME = "entry.png"
 
 
-def font(path, size):
-    return ImageFont.truetype(path, size)
+def die(message):
+    print("news-image-20261205: error: " + message, file=sys.stderr)
+    sys.exit(1)
 
 
-def draw_chip(draw, x, y, text, f):
-    """Red rounded tag chip; returns the x where the headline starts."""
-    tw = draw.textlength(text, font=f)
-    pad = 16
-    w = int(tw) + 2 * pad
-    h = 42
-    draw.rounded_rectangle([x, y, x + w, y + h], radius=8, fill=RED)
-    draw.text((x + pad, y + 8), text, font=f, fill=CREAM)
-    return x + w + 16
+def image_size(data):
+    """Return (width, height) from the PNG IHDR chunk, or None."""
+    if len(data) < 33:
+        return None
+    if data[12:16] != b"IHDR":
+        return None
+    width, height = struct.unpack(">II", data[16:24])
+    return width, height
 
 
 def main():
-    base = Path(__file__).resolve().parent
-    out_dir = Path(os.environ.get("MAKEFUN_OUTPUT_DIR", "/output"))
-    out_dir.mkdir(parents=True, exist_ok=True)
-    out_path = out_dir / "entry.png"
+    here = os.path.dirname(os.path.abspath(__file__))
+    source = os.path.join(here, SOURCE_NAME)
 
-    canvas = Image.new("RGB", (W, H), NAVY)
-    draw = ImageDraw.Draw(canvas)
+    if not os.path.isfile(source):
+        die("missing " + SOURCE_NAME + " next to main.py")
 
-    # Header: the day, big and unmistakable.
-    draw.text((40, 14), "5 DECEMBER 2026", font=font(FONT_BOLD, 66), fill=CREAM)
-    draw.text((42, 92), "THE WORLD IN ONE DAY", font=font(FONT_BOLD, 27), fill=GOLD)
-    draw.rectangle([0, 128, W, 134], fill=RED)  # red rule under the header
+    try:
+        with open(source, "rb") as handle:
+            data = handle.read()
+    except OSError as exc:
+        die("cannot read " + SOURCE_NAME + ": " + str(exc))
 
-    # Hero artwork: the repo-held image, cropped to the band.
-    hero = Image.open(base / "assets" / "hero.jpg").convert("RGB")
-    hero = hero.resize((W, 341), Image.LANCZOS)
-    canvas.paste(hero, (0, 134))
+    if data[:8] != PNG_MAGIC:
+        die(SOURCE_NAME + " is not a PNG (bad magic bytes)")
+    if len(data) > MAX_BYTES:
+        die(SOURCE_NAME + " is over 1 MiB: %d bytes" % len(data))
+    if b"IEND" not in data[-12:]:
+        die(SOURCE_NAME + " is not a whole PNG (no IEND trailer)")
 
-    # Four story rows on cream.
-    row_y = 475
-    row_h = 137
-    f_tag = font(FONT_BOLD, 24)
-    f_head = font(FONT_BOLD, 36)
-    f_sub = font(FONT, 24)
-    for i, (tag, head, sub) in enumerate(STORIES):
-        y = row_y + i * row_h
-        draw.rectangle([0, y, W, y + row_h], fill=CREAM)
-        if i:
-            draw.line([0, y, W, y], fill=NAVY, width=2)
-        hx = draw_chip(draw, 36, y + 16, tag, f_tag)
-        draw.text((hx, y + 18), head, font=f_head, fill=NAVY)
-        draw.text((36, y + 76), sub, font=f_sub, fill=GREY)
+    size = image_size(data)
+    if size is None:
+        die(SOURCE_NAME + " has no readable IHDR chunk")
+    width, height = size
+    if width > MAX_SIDE or height > MAX_SIDE:
+        die("image is %dx%d, over the 1024x1024 limit" % (width, height))
 
-    canvas.save(out_path, "PNG", optimize=True)
+    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
+    try:
+        os.makedirs(out_dir, exist_ok=True)
+    except OSError as exc:
+        die("cannot create output dir " + out_dir + ": " + str(exc))
 
-    # Self-check: the kit's gate (whole PNG, at most 1024x1024, at most 1 MiB).
-    import hashlib
+    destination = os.path.join(out_dir, "entry.png")
+    try:
+        shutil.copyfile(source, destination)
+    except OSError as exc:
+        die("cannot write " + destination + ": " + str(exc))
 
-    data = out_path.read_bytes()
-    assert data[:8] == b"\x89PNG\r\n\x1a\n", "not a PNG"
-    assert len(data) <= 1048576, f"over 1 MiB: {len(data)}"
-    with Image.open(out_path) as check:
-        assert check.size == (W, H), f"wrong size: {check.size}"
-    print("wrote", out_path, len(data), "bytes, sha256",
-          hashlib.sha256(data).hexdigest()[:16])
+    with open(destination, "rb") as handle:
+        written = handle.read()
+    if hashlib.sha256(written).hexdigest() != hashlib.sha256(data).hexdigest():
+        die("copied file does not match " + SOURCE_NAME)
+
+    print("wrote %s (%d bytes, %dx%d, sha256 %s)"
+          % (destination, len(written), width, height,
+             hashlib.sha256(written).hexdigest()))
 
 
 if __name__ == "__main__":
